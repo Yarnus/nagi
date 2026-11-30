@@ -202,6 +202,8 @@ fun ReaderScreen(
     val uriHandler = LocalUriHandler.current
     var viewerImages by rememberSaveable(id) { mutableStateOf<List<String>>(emptyList()) }
     var viewerIndex by rememberSaveable(id) { mutableIntStateOf(0) }
+    var viewerVideoUrl by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    val onVideoClick = remember(id) { { url: String -> viewerVideoUrl = url } }
     var adjustingTypography by rememberSaveable(id) { mutableStateOf(false) }
     val canAdjustTypography = onFontSizeChange != null && onLineHeightChange != null
     val data = state.data?.takeIf { state.id == id }
@@ -423,6 +425,7 @@ fun ReaderScreen(
                                         isAuthor = post.authorId.isNotBlank() && post.authorId == data.authorId,
                                         title = data.title.takeIf { index == 0 },
                                         onImage = onImageClick,
+                                        onVideo = onVideoClick,
                                         highlighted = highlighted == post.floor,
                                         onReply = onReplyClick,
                                         onComment = onCommentClick,
@@ -559,6 +562,12 @@ fun ReaderScreen(
             urls = viewerImages,
             initialIndex = viewerIndex,
             close = { viewerImages = emptyList() },
+        )
+    }
+    viewerVideoUrl?.let { videoUrl ->
+        VideoViewer(
+            url = videoUrl,
+            close = { viewerVideoUrl = null },
         )
     }
     if (state.id == id) {

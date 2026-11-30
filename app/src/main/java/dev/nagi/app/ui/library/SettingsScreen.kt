@@ -118,7 +118,7 @@ fun SettingsScreen(
         NagiConfirmDialog(
             onDismissRequest = { if (!clearingCache) confirmingClearCache = false },
             title = "清理图片与临时缓存？",
-            message = "将清除已缓存的帖子图片与分享临时文件，不会影响登录状态、收藏与浏览历史。",
+            message = "将清除已缓存的图片、视频与分享临时文件，不会影响登录状态、收藏与浏览历史。",
             confirmLabel = if (clearingCache) "清理中…" else "清理",
             confirmStyle = CapsuleStyle.Destructive,
             confirmEnabled = !clearingCache,

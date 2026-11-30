@@ -3,18 +3,21 @@ package dev.nagi.app.data
 import android.content.Context
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import dev.nagi.app.ui.post.VideoCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
 private const val SHARED_IMAGES_DIR = "shared-images"
+internal const val VIDEO_CACHE_DIR = "video-cache"
 
 @OptIn(ExperimentalCoilApi::class)
 internal suspend fun calculateAppCacheBytes(context: Context): Long = withContext(Dispatchers.IO) {
     val imageCacheBytes = runCatching { context.imageLoader.diskCache?.size ?: 0L }.getOrDefault(0L)
     val sharedImagesBytes = directorySizeBytes(File(context.cacheDir, SHARED_IMAGES_DIR))
-    (imageCacheBytes + sharedImagesBytes).coerceAtLeast(0L)
+    val videoCacheBytes = directorySizeBytes(File(context.cacheDir, VIDEO_CACHE_DIR))
+    (imageCacheBytes + sharedImagesBytes + videoCacheBytes).coerceAtLeast(0L)
 }
 
 @OptIn(ExperimentalCoilApi::class)
@@ -22,6 +25,8 @@ internal suspend fun clearAppCache(context: Context): Long = withContext(Dispatc
     runCatching { context.imageLoader.memoryCache?.clear() }
     runCatching { context.imageLoader.diskCache?.clear() }
     runCatching { File(context.cacheDir, SHARED_IMAGES_DIR).deleteRecursively() }
+    runCatching { File(context.cacheDir, VIDEO_CACHE_DIR).deleteRecursively() }
+    runCatching { VideoCache.clearMemoryCache() }
     calculateAppCacheBytes(context)
 }
 

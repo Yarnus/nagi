@@ -1,5 +1,6 @@
 package dev.nagi.app.ui.post
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,12 +19,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +81,7 @@ private val inlineImageIntrinsicSizes = android.util.LruCache<String, Size>(128)
 
 internal val LocalAllowHardwareImages = staticCompositionLocalOf { true }
 internal val LocalShareCardMode = staticCompositionLocalOf { false }
+internal val LocalOpenVideo = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 @Composable
 internal fun rememberPostImageModel(url: String, retryKey: Int = 0): Any {
@@ -100,8 +104,30 @@ fun ContentBlocks(
     blocks: List<ContentBlock>,
     preferences: ReadingPreferences,
     onImage: (String) -> Unit,
+) = ContentBlocks(blocks = blocks, preferences = preferences, onImage = onImage, onVideo = null)
+
+@Composable
+fun ContentBlocks(
+    blocks: List<ContentBlock>,
+    preferences: ReadingPreferences,
+    onImage: (String) -> Unit,
+    onVideo: ((String) -> Unit)?,
 ) {
-    RenderContentBlocks(blocks, preferences, onImage)
+    val inheritedOpenVideo = LocalOpenVideo.current
+    val resolvedOpenVideo = onVideo ?: inheritedOpenVideo
+    if (resolvedOpenVideo != null) {
+        CompositionLocalProvider(LocalOpenVideo provides resolvedOpenVideo) {
+            RenderContentBlocks(blocks, preferences, onImage)
+        }
+    } else {
+        var localVideoUrl by rememberSaveable { mutableStateOf<String?>(null) }
+        CompositionLocalProvider(LocalOpenVideo provides { localVideoUrl = it }) {
+            RenderContentBlocks(blocks, preferences, onImage)
+        }
+        localVideoUrl?.let { videoUrl ->
+            VideoViewer(url = videoUrl, close = { localVideoUrl = null })
+        }
+    }
 }
 
 internal fun collectContentImages(blocks: List<ContentBlock>): List<String> {
@@ -355,6 +381,15 @@ private fun RenderContentBlocks(
                                 color = colors.textSecondary,
                             )
                         }
+                    } else if (block.kind == MediaKind.VIDEO && isInAppPlayableVideoUrl(block.url)) {
+                        val openVideo = LocalOpenVideo.current
+                        PostVideoBlock(
+                            url = block.url,
+                            fileName = fileName,
+                            onPlay = { target ->
+                                if (openVideo != null) openVideo(target) else uriHandler.openUri(target)
+                            },
+                        )
                     } else {
                         val label = when (block.kind) {
                             MediaKind.AUDIO -> "打开音频"
@@ -491,6 +526,144 @@ private fun RenderContentBlocks(
     }
 }
 
+private fun Modifier.adaptiveMediaFrame(
+    intrinsicSize: Size,
+    failed: Boolean,
+    maxHeightPx: Int,
+    placeholderHeightPx: Int,
+    failedHeightPx: Int,
+    minHeightPx: Int = 1,
+): Modifier = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val hasIntrinsic = intrinsicSize.isSpecified && intrinsicSize.width > 0f && intrinsicSize.height > 0f
+    val desiredHeight = when {
+        failed -> failedHeightPx
+        hasIntrinsic && width != Constraints.Infinity && width > 0 ->
+            (width * (intrinsicSize.height / intrinsicSize.width)).roundToInt()
+                .coerceIn(minHeightPx, maxHeightPx.coerceAtLeast(minHeightPx))
+        else -> placeholderHeightPx
+    }
+    val minH = constraints.minHeight
+    val maxH = constraints.maxHeight.coerceAtLeast(minH)
+    val clamped = desiredHeight.coerceIn(minH, maxH)
+    val childConstraints = constraints.copy(
+        minWidth = if (width != Constraints.Infinity) width else constraints.minWidth,
+        maxWidth = width,
+        minHeight = clamped,
+        maxHeight = clamped,
+    )
+    val placeable = measurable.measure(childConstraints)
+    layout(placeable.width, placeable.height) {
+        placeable.placeRelative(0, 0)
+    }
+}
+
+@Composable
+private fun PostVideoBlock(
+    url: String,
+    fileName: String,
+    onPlay: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = NagiThemeTokens.colors
+    val typography = NagiThemeTokens.typography
+    val density = LocalDensity.current
+    val blockShape = RoundedCornerShape(12.dp)
+    var preview by remember(url) { mutableStateOf(VideoCache.peekPreview(url)) }
+
+    LaunchedEffect(url) {
+        if (preview != null) return@LaunchedEffect
+        val cached = VideoCache.peekCachedFileAsync(context, url)?.first
+        val targetFile = cached ?: if (isGifMp4Url(url)) {
+            (VideoCache.getOrFetch(context, url, maxBytes = MAX_INLINE_VIDEO_PREVIEW_BYTES) as? VideoCacheResult.Ready)?.file
+        } else {
+            null
+        }
+        if (targetFile != null) {
+            val loaded = VideoCache.readMetaAndThumbnail(url, targetFile)
+            if (loaded.thumbnail != null || loaded.meta != null) {
+                preview = loaded
+            }
+        }
+    }
+
+    val thumbnail = preview?.thumbnail
+    val meta = preview?.meta
+    if (thumbnail != null) {
+        val intrinsicSize = remember(meta, thumbnail) {
+            if (meta != null && meta.width > 0 && meta.height > 0) {
+                Size(meta.width.toFloat(), meta.height.toFloat())
+            } else {
+                Size(thumbnail.width.toFloat(), thumbnail.height.toFloat())
+            }
+        }
+        val minHeightPx = with(density) { 48.dp.roundToPx() }
+        val maxHeightPx = with(density) { MaxInlineImageHeight.roundToPx() }
+        val placeholderHeightPx = with(density) { InlineImagePlaceholderHeight.roundToPx() }
+        val failedHeightPx = with(density) { InlineImageFailedHeight.roundToPx() }
+        val durationText = meta?.durationMs?.takeIf { it > 0L }?.let(::formatVideoDuration)
+        val badgeText = if (durationText != null) "MP4 · $durationText" else "MP4"
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .adaptiveMediaFrame(
+                    intrinsicSize = intrinsicSize,
+                    failed = false,
+                    maxHeightPx = maxHeightPx,
+                    placeholderHeightPx = placeholderHeightPx,
+                    failedHeightPx = failedHeightPx,
+                    minHeightPx = minHeightPx,
+                )
+                .clip(blockShape)
+                .background(colors.insetContainer)
+                .border(1.dp, colors.cardBorder, blockShape)
+                .clickable(role = Role.Button, onClickLabel = "播放视频：$fileName") { onPlay(url) },
+        ) {
+            Image(
+                bitmap = thumbnail,
+                contentDescription = "视频缩略图：$fileName，点击播放",
+                contentScale = ContentScale.FillWidth,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.56f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = NagiIcons.Play,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = Color.White,
+                )
+            }
+            Text(
+                text = badgeText,
+                style = typography.tagBadge.copy(fontFeatureSettings = "tnum"),
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(Space.sm)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    } else {
+        CapsuleButton(
+            text = "播放视频：$fileName",
+            onClick = { onPlay(url) },
+            icon = NagiIcons.Play,
+            style = CapsuleStyle.Neutral,
+        )
+    }
+}
+
 /**
  * Renders an inline post image adapted to the container width while preserving aspect ratio
  * and capping overly tall images at [MaxInlineImageHeight] without cropping horizontal edges.
@@ -527,29 +700,13 @@ private fun PostImageBlock(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .layout { measurable, constraints ->
-                val width = constraints.maxWidth
-                val desiredHeight = when {
-                    failed -> failedHeightPx
-                    hasIntrinsic && width != Constraints.Infinity && width > 0 ->
-                        (width * (intrinsicSize.height / intrinsicSize.width)).roundToInt()
-                            .coerceIn(1, maxHeightPx)
-                    else -> placeholderHeightPx
-                }
-                val minH = constraints.minHeight
-                val maxH = constraints.maxHeight.coerceAtLeast(minH)
-                val clamped = desiredHeight.coerceIn(minH, maxH)
-                val childConstraints = constraints.copy(
-                    minWidth = if (width != Constraints.Infinity) width else constraints.minWidth,
-                    maxWidth = width,
-                    minHeight = clamped,
-                    maxHeight = clamped,
-                )
-                val placeable = measurable.measure(childConstraints)
-                layout(placeable.width, placeable.height) {
-                    placeable.placeRelative(0, 0)
-                }
-            }
+            .adaptiveMediaFrame(
+                intrinsicSize = intrinsicSize,
+                failed = failed,
+                maxHeightPx = maxHeightPx,
+                placeholderHeightPx = placeholderHeightPx,
+                failedHeightPx = failedHeightPx,
+            )
             .onSizeChanged { containerWidthPx = it.width }
             .clip(blockShape)
             .background(colors.insetContainer)

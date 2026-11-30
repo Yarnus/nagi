@@ -81,6 +81,7 @@ internal fun ReaderPost(
     isAuthor: Boolean,
     title: String?,
     onImage: (String) -> Unit,
+    onVideo: ((String) -> Unit)? = null,
     highlighted: Boolean = false,
     onReply: (() -> Unit)? = null,
     onComment: (() -> Unit)? = null,
@@ -199,7 +200,7 @@ internal fun ReaderPost(
             }
         }
         Spacer(Modifier.height(Space.sm))
-        SelectionContainer { ContentBlocks(post.content, preferences, onImage) }
+        SelectionContainer { ContentBlocks(post.content, preferences, onImage, onVideo) }
         if (post.comments.isNotEmpty()) {
             var expandedComments by rememberSaveable(post.id) { mutableStateOf(false) }
             val previewComments = post.comments.take(3)
@@ -260,7 +261,7 @@ internal fun ReaderPost(
                                     )
                                 }
                             }
-                            SelectionContainer { ContentBlocks(comment.content, preferences, onImage) }
+                            SelectionContainer { ContentBlocks(comment.content, preferences, onImage, onVideo) }
                         }
                     }
                 }
@@ -302,7 +303,7 @@ internal fun ReaderPost(
                                 )
                                     UserTagBadge(comment.authorId)
                                 }
-                                SelectionContainer { ContentBlocks(comment.content, preferences, onImage) }
+                                SelectionContainer { ContentBlocks(comment.content, preferences, onImage, onVideo) }
                             }
                             if (idx < post.comments.lastIndex) {
                                 HorizontalDivider(thickness = 0.5.dp, color = colors.cardBorder.copy(alpha = 0.55f))

@@ -489,4 +489,28 @@ object NagiIcons {
         moveTo(5.5f, 9.5f); lineTo(18.5f, 9.5f)
         moveTo(5.5f, 14.5f); lineTo(18.5f, 14.5f)
     }
+
+    val Play: ImageVector = strokeIcon("Play") {
+        moveTo(7.5f, 5.2f)
+        lineTo(18.5f, 12f)
+        lineTo(7.5f, 18.8f)
+        close()
+    }
+
+    val Pause: ImageVector = strokeIcon("Pause") {
+        moveTo(8f, 5.5f); lineTo(8f, 18.5f)
+        moveTo(16f, 5.5f); lineTo(16f, 18.5f)
+    }
+
+    val VolumeOn: ImageVector = strokeIcon("VolumeOn") {
+        moveTo(4.5f, 9.5f); lineTo(8.5f, 9.5f); lineTo(13.5f, 5.5f); lineTo(13.5f, 18.5f); lineTo(8.5f, 14.5f); lineTo(4.5f, 14.5f); close()
+        moveTo(16.8f, 9.2f); curveTo(18.1f, 10.7f, 18.1f, 13.3f, 16.8f, 14.8f)
+        moveTo(19.2f, 7f); curveTo(21.3f, 9.8f, 21.3f, 14.2f, 19.2f, 17f)
+    }
+
+    val VolumeOff: ImageVector = strokeIcon("VolumeOff") {
+        moveTo(4.5f, 9.5f); lineTo(8.5f, 9.5f); lineTo(13.5f, 5.5f); lineTo(13.5f, 18.5f); lineTo(8.5f, 14.5f); lineTo(4.5f, 14.5f); close()
+        moveTo(16.5f, 9.5f); lineTo(20.5f, 14.5f)
+        moveTo(20.5f, 9.5f); lineTo(16.5f, 14.5f)
+    }
 }

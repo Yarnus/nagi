@@ -190,6 +190,7 @@ internal fun MessagesContent(
     var loadingMore by remember(state.conversationId) { mutableStateOf(false) }
     var viewerImages by rememberSaveable(state.conversationId) { mutableStateOf<List<String>>(emptyList()) }
     var viewerIndex by rememberSaveable(state.conversationId) { mutableIntStateOf(0) }
+    var viewerVideoUrl by rememberSaveable(state.conversationId) { mutableStateOf<String?>(null) }
     LaunchedEffect(state.loading, state.error) {
         if (!state.loading && state.error == null) {
             loadingMore = false
@@ -393,11 +394,16 @@ internal fun MessagesContent(
                                         )
                                     }
                                     SelectionContainer {
-                                        ContentBlocks(post.content, preferences) { clickedUrl ->
-                                            val (images, index) = resolveContentImageClick(post.content, clickedUrl)
-                                            viewerImages = images
-                                            viewerIndex = index
-                                        }
+                                        ContentBlocks(
+                                            blocks = post.content,
+                                            preferences = preferences,
+                                            onImage = { clickedUrl ->
+                                                val (images, index) = resolveContentImageClick(post.content, clickedUrl)
+                                                viewerImages = images
+                                                viewerIndex = index
+                                            },
+                                            onVideo = { viewerVideoUrl = it },
+                                        )
                                     }
                                     if (post.createdAt > 0) {
                                         Text(
@@ -470,6 +476,12 @@ internal fun MessagesContent(
                 urls = viewerImages,
                 initialIndex = viewerIndex,
                 close = { viewerImages = emptyList() },
+            )
+        }
+        viewerVideoUrl?.let { videoUrl ->
+            VideoViewer(
+                url = videoUrl,
+                close = { viewerVideoUrl = null },
             )
         }
     }
