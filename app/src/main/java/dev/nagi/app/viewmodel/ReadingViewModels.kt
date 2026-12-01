@@ -653,7 +653,7 @@ class ReaderViewModel @Inject constructor(
     }
     fun locateReference(reference: PostReference) {
         if (!currentReferenceOwner() || reference.topicId != _state.value.id) return
-        val loaded = _state.value.items.firstOrNull { it.id == reference.postId }
+        val loaded = _state.value.items.firstOrNull { it.containsPost(reference.postId) }
         if (loaded != null && !_state.value.authorOnly) {
             locateLoadedFloor(loaded.floor)
         } else load(reference = reference, authorOnly = false)
@@ -718,7 +718,7 @@ class ReaderViewModel @Inject constructor(
                 requestedPage = target; requestedFloor = targetFloor; requestedReference = targetReference
                 requestedAuthorId = resolvedAuthorId; requestedAuthorName = resolvedAuthorName
                 val data = if (targetReference == null) client.getPosts(old.id, target, resolvedAuthorId) else client.getPostPage(targetReference)
-                val resolvedFloor = targetReference?.let { ref -> data.items.firstOrNull { it.id == ref.postId }?.floor }
+                val resolvedFloor = targetReference?.let { ref -> data.items.firstOrNull { it.containsPost(ref.postId) }?.floor }
                 ensureActive()
                 if (version != generation || sessions.snapshot().revision != owner.revision) return@launch
                 try {

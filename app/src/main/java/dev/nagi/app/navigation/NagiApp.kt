@@ -456,8 +456,15 @@ fun NagiApp(
                                     NotificationsScreen(LocalNotifications.current, { popBackFrom(entry) }, notificationsVm::refresh,
                                         { select("login") }, { item ->
                                             notificationsVm.markRead(item)
-                                            if (item.topicId.matches(Regex("[1-9][0-9]*"))) openTopic(item.topicId)
-                                            else select("messages")
+                                            if (item.hasTopicTarget) {
+                                                if (item.hasPostTarget) {
+                                                    openPostReference(dev.nagi.sdk.PostReference(item.topicId, item.postId))
+                                                } else {
+                                                    openTopic(item.topicId)
+                                                }
+                                            } else if (item.privateMessage) {
+                                                select("messages")
+                                            }
                                         }, markAllRead = notificationsVm::markAllRead)
                                 }
                                 composable("messages") { entry ->

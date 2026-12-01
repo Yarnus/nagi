@@ -20,6 +20,8 @@ data class Subforum(val forum: Forum, val filterId: String, val attributes: Long
 
 data class TopicPage(val items: List<Topic>, val page: Int, val total: Int, val hasMore: Boolean,
     val subforums: List<Subforum> = emptyList())
+private val POSITIVE_ID_REGEX = Regex("[1-9][0-9]*")
+
 data class Post(
     val id: String, val floor: Int, val author: String, val authorId: String,
     val avatar: String, val date: String, val content: List<ContentBlock>,
@@ -30,7 +32,9 @@ data class Post(
     val authorPosts: Int? = null,
     val clientPlatform: String? = null,
     val hotReplies: List<Post> = emptyList(),
-)
+) {
+    fun containsPost(postId: String): Boolean = id == postId || comments.any { it.id == postId }
+}
 data class PostPage(
     val items: List<Post>, val title: String, val authorId: String,
     val page: Int, val total: Int, val hasMore: Boolean,
@@ -109,9 +113,66 @@ data class CommunityItem(
     val id: String, val title: String, val summary: String, val actor: String,
     val topicId: String, val postId: String, val createdAt: Long, val unread: Boolean,
     val unreadKnown: Boolean = true, val privateMessage: Boolean = false,
-)
+) {
+    val hasTopicTarget: Boolean get() = topicId.matches(POSITIVE_ID_REGEX)
+    val hasPostTarget: Boolean get() = postId == "0" || postId.matches(POSITIVE_ID_REGEX)
+}
 
 data class NotificationFeed(val items: List<CommunityItem>, val unreadCount: Int?)
+
+object NgaNotifications {
+    private val legacySummaries = setOf(
+        "社区通知",
+        "收到短消息",
+        "回复了你在主题中的回复",
+        "评论了你在主题中的回复",
+        "在主题中的回复触发了关键词监视",
+        "在主题中的回复中提到了你",
+        "在主题中提到了你",
+        "评价了你在主题中的回复并使用了道具",
+        "你在主题中的回复获得了赞或踩",
+        "你的主题获得了赞或踩",
+    )
+
+    fun summary(
+        type: Int?,
+        privateMessage: Boolean,
+        hasPost: Boolean,
+        reportTag: String = "",
+        reportReason: String = "",
+    ): String = when {
+        privateMessage && type !in 10..12 -> "收到短消息"
+        type == 1 -> "回复了你的主题"
+        type == 2 -> "回复了你的回复"
+        type == 3 -> "评论了你的主题"
+        type == 4 -> "评论了你的回复"
+        type == 5 -> "发布的主题触发了关键词监视"
+        type == 6 -> "在回复中触发了关键词监视"
+        type == 7 -> "在主题中 @ 了你"
+        type == 8 -> "在回复中 @ 了你"
+        type == 9 -> "帐号可能记录到新的 IP"
+        type == 10 -> "发起了新的短消息"
+        type == 11 -> "回复了短消息"
+        type == 12 -> "邀请了新用户加入短消息"
+        type == 13 || type == 14 -> listOfNotNull(
+            if (type == 13) "举报了主题" else "举报了回复",
+            reportTag.takeIf { it.isNotBlank() }?.let { "[$it]" },
+            reportReason.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+        type == 15 -> if (hasPost) "评价了你的回复并使用了道具" else "评价了你的主题并使用了道具"
+        type == 16 -> "触发了关键词监视"
+        type == 17 -> if (hasPost) "有人赞或踩了你的回复" else "有人赞或踩了你的主题"
+        else -> "社区通知"
+    }
+
+    fun resolveLegacySummary(id: String, summary: String, postId: String, privateMessage: Boolean): String {
+        if (summary !in legacySummaries) return summary
+        val parts = id.split(':')
+        if (parts.size < 6 || parts[0] !in setOf("0", "1", "2")) return summary
+        val type = parts[1].toIntOrNull() ?: return summary
+        return summary(type, privateMessage, postId.isNotBlank())
+    }
+}
 
 enum class PostRating(val value: Int) { UP(1), DOWN(-1) }
 

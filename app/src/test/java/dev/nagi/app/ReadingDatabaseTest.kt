@@ -19,17 +19,21 @@ class ReadingDatabaseTest {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val name = "notification-test"
         context.deleteDatabase("${name}_7.db"); context.deleteDatabase("${name}_8.db")
-        val record = LocalNotification("one", "Title", "Summary", "Actor", "2", "3", 42, false)
+        val record = LocalNotification("2:17::2:3:42", "Title", "社区通知", "", "2", "3", 42, false)
         var databases = AccountDatabases(context, name)
         try {
             databases.forUser("7").receiveNotifications(listOf(record))
+            assertEquals("有人赞或踩了你的回复", databases.forUser("7").notifications().first().single().item().summary)
             databases.forUser("7").readNotifications(listOf(record.id))
-            databases.forUser("7").receiveNotifications(listOf(record))
-            assertTrue(databases.forUser("7").notifications().first().single().read)
+            val updated = record.copy(summary = "有人赞或踩了你的回复")
+            databases.forUser("7").receiveNotifications(listOf(updated))
+            val stored = databases.forUser("7").notifications().first().single()
+            assertTrue(stored.read)
+            assertEquals("有人赞或踩了你的回复", stored.summary)
             assertTrue(databases.forUser("8").notifications().first().isEmpty())
             databases.close()
             databases = AccountDatabases(context, name)
-            assertEquals(listOf(record.copy(read = true)), databases.forUser("7").notifications().first())
+            assertEquals(listOf(updated.copy(read = true)), databases.forUser("7").notifications().first())
         } finally {
             databases.close()
             context.deleteDatabase("${name}_7.db"); context.deleteDatabase("${name}_8.db")
@@ -124,6 +128,24 @@ class ReadingDatabaseTest {
             assertNotNull(dao.position("fav"))
             assertNull(dao.position("old-2"))
             assertNull(dao.position("new-1"))
+
+            val batch = (1..(PRUNE_NOTIFICATIONS_TRIGGER + 5)).map { idx ->
+                LocalNotification(
+                    id = "2:17::$idx:$idx:$idx",
+                    title = "Title $idx",
+                    summary = "有人赞或踩了你的回复",
+                    actor = "",
+                    topicId = "$idx",
+                    postId = "$idx",
+                    createdAt = idx.toLong(),
+                    privateMessage = false,
+                )
+            }
+            dao.receiveNotifications(batch)
+            val retained = dao.notifications().first()
+            assertEquals(MAX_NOTIFICATIONS, dao.notificationCount())
+            assertEquals(MAX_NOTIFICATIONS, retained.size)
+            assertEquals((PRUNE_NOTIFICATIONS_TRIGGER + 5).toLong(), retained.first().createdAt)
         } finally { database.close() }
     }
 

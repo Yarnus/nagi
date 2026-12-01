@@ -311,15 +311,26 @@ internal object NgaParser {
                 val value = envelope.opt(key) ?: return emptyList()
                 if (value !is JSONArray && value !is JSONObject) throw NgaException.Protocol(ProtocolReason.JSON_COMMUNITY_EMPTY)
                 return records(value).map { item ->
-                    val type = item.optString("0")
-                    val actorId = item.optString("1")
+                    fun optField(field: String): String = if (item.isNull(field)) "" else item.optString(field)
+                    val type = optField("0")
+                    val typeInt = type.toIntOrNull()
+                    val actorId = optField("1")
                     val time = item.optLong("9")
-                    val privateMessage = message || (key == "2" && type.toIntOrNull() in 10..12)
-                    val topic = if (privateMessage) "" else item.optString("6")
-                    val post = if (privateMessage) "" else item.optString("7", item.optString("8"))
-                    if (type.isBlank() || !item.has("2")) throw NgaException.Protocol(ProtocolReason.JSON_COMMUNITY_EMPTY)
-                    CommunityItem("$key:$type:$actorId:$topic:$post:$time", plain(item.optString("5")),
-                        if (message) "收到短消息" else "社区通知", plain(item.optString("2")),
+                    val privateMessage = message || (key == "2" && typeInt in 10..12)
+                    val nonTopicTarget = typeInt == 9 || typeInt == 16
+                    val topic = if (privateMessage || nonTopicTarget) "" else optField("6")
+                    val post = if (privateMessage || nonTopicTarget) "" else optField("7").ifEmpty { optField("8") }
+                    val hasPayload = !item.isNull("2") || !item.isNull("5") || !item.isNull("6") || !item.isNull("7") || !item.isNull("8") || typeInt == 9
+                    if (type.isBlank() || !hasPayload) throw NgaException.Protocol(ProtocolReason.JSON_COMMUNITY_EMPTY)
+                    val summary = NgaNotifications.summary(
+                        type = typeInt,
+                        privateMessage = privateMessage,
+                        hasPost = post.isNotBlank(),
+                        reportTag = plain(optField("13")),
+                        reportReason = plain(optField("11")),
+                    )
+                    CommunityItem("$key:$type:$actorId:$topic:$post:$time", plain(optField("5")),
+                        summary, plain(optField("2")),
                         topic, post, time, unread = false, unreadKnown = false, privateMessage = privateMessage)
                 }
             }

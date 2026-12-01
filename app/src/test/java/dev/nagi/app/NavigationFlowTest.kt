@@ -632,3 +632,117 @@ class TwoPaneReaderFlowTest {
         compose.onNodeWithText("Post 0").assertIsDisplayed()
     }
 }
+
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class, sdk = [35], qualifiers = "w400dp-h800dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class NotificationFloorNavigationTest {
+    private val base = FakeClient()
+    private val fixture = object : NgaClient by base {
+        override suspend fun getNotificationFeed(): dev.nagi.sdk.NotificationFeed =
+            dev.nagi.sdk.NotificationFeed(
+                items = listOf(
+                    dev.nagi.sdk.CommunityItem(
+                        id = "0:2:67275902:48008446:889404094:1796024565",
+                        title = "Reply notification title",
+                        summary = "社区通知",
+                        actor = "Replier",
+                        topicId = "48008446",
+                        postId = "889404094",
+                        createdAt = 1796024565L,
+                        unread = false,
+                        unreadKnown = false,
+                    ),
+                ),
+                unreadCount = 0,
+            )
+
+        override suspend fun getPosts(topicId: String, page: Int, authorId: String?): dev.nagi.sdk.PostPage {
+            val posts = when (page) {
+                2 -> (20..24).map { floor ->
+                    val pid = if (floor == 23) "889404094" else "900$floor"
+                    val body = if (floor == 23) "Target reply floor 23" else "Page 2 floor $floor"
+                    dev.nagi.sdk.Post(
+                        id = pid,
+                        floor = floor,
+                        author = "User$floor",
+                        authorId = "$floor",
+                        avatar = "",
+                        date = "2026-11-30",
+                        content = listOf(dev.nagi.sdk.ContentBlock.Text(body)),
+                    )
+                }
+                3 -> listOf(
+                    dev.nagi.sdk.Post(
+                        id = "9040",
+                        floor = 40,
+                        author = "User40",
+                        authorId = "40",
+                        avatar = "",
+                        date = "2026-11-30",
+                        content = listOf(dev.nagi.sdk.ContentBlock.Text("Page 3 floor 40")),
+                    ),
+                )
+                else -> listOf(
+                    dev.nagi.sdk.Post(
+                        id = "1",
+                        floor = 0,
+                        author = "Starter",
+                        authorId = "7",
+                        avatar = "",
+                        date = "2026-11-30",
+                        content = listOf(dev.nagi.sdk.ContentBlock.Text("Page 1 floor 0")),
+                    ),
+                )
+            }
+            return dev.nagi.sdk.PostPage(
+                items = posts,
+                title = "Target Topic",
+                authorId = "7",
+                page = page,
+                totalPages = 3,
+                hasMore = page < 3,
+                pageSize = 20,
+                total = 53,
+            )
+        }
+
+        override suspend fun getPostPage(reference: dev.nagi.sdk.PostReference): dev.nagi.sdk.PostPage {
+            require(reference.topicId == "48008446" && reference.postId == "889404094")
+            return getPosts(reference.topicId, 2, null)
+        }
+    }
+
+    @get:Rule(order = 0) val clientRule = object : org.junit.rules.ExternalResource() {
+        override fun before() { FakeAppModule.clientOverride = fixture }
+        override fun after() { FakeAppModule.clientOverride = null }
+    }
+    @get:Rule(order = 1) val hilt = HiltAndroidRule(this)
+    @get:Rule(order = 2) val compose = createAndroidComposeRule<MainActivity>()
+    @Inject lateinit var accounts: AccountManager
+    @Inject lateinit var cookies: BrowserCookies
+
+    @Test
+    fun clickingNotificationWithPostIdOpensTargetPageAndFloor() {
+        hilt.inject()
+        compose.runOnIdle {
+            runBlocking {
+                val attempt = accounts.beginLogin()
+                (cookies as FakeBrowserCookies).cookies[LOGIN_URL] = "ngaPassportUid=77; ngaPassportCid=test-token"
+                check(accounts.captureAndSave(attempt, LOGIN_URL))
+            }
+        }
+        compose.waitUntil(5000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodes(hasContentDescription("头像菜单", substring = true) and SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "User")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        compose.onNodeWithContentDescription("头像菜单", substring = true).performClick()
+        compose.onNodeWithText("通知").performClick()
+        compose.onNodeWithText("Reply notification title").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Target reply floor 23").assertIsDisplayed()
+        compose.onNodeWithText("Page 1 floor 0").assertDoesNotExist()
+    }
+}

@@ -38,6 +38,43 @@ class NotificationProfileTest {
         }
     }
 
+    @Test fun systemGroupWithoutActorFieldsIsRetained() {
+        val feed = NgaParser.notifications(
+            """{"data":{"0":{"unread":1,"0":[{"0":2,"1":7,"2":"Actor","5":"Reply","6":123,"7":456,"9":42}],"2":[{"0":17,"3":99,"5":"Topic Liked","6":123,"7":456,"9":43,"10":1},{"0":17,"3":99,"5":"Whole Topic","6":124,"9":44,"10":1},{"0":16,"5":"Watch","6":777,"9":45}]}}}"""
+        )
+        assertEquals(1, feed.unreadCount)
+        assertEquals(4, feed.items.size)
+        assertEquals("Actor", feed.items.first().actor)
+        assertEquals("回复了你的回复", feed.items.first().summary)
+        val postVote = feed.items[1]
+        assertEquals("", postVote.actor)
+        assertEquals("Topic Liked", postVote.title)
+        assertEquals("有人赞或踩了你的回复", postVote.summary)
+        assertEquals("123", postVote.topicId)
+        assertEquals("456", postVote.postId)
+        assertFalse(postVote.privateMessage)
+        val topicVote = feed.items[2]
+        assertEquals("有人赞或踩了你的主题", topicVote.summary)
+        assertEquals("124", topicVote.topicId)
+        assertEquals("", topicVote.postId)
+        val keywordWatch = feed.items[3]
+        assertEquals("触发了关键词监视", keywordWatch.summary)
+        assertEquals("", keywordWatch.topicId)
+        assertEquals("", keywordWatch.postId)
+        assertEquals(
+            "有人赞或踩了你的回复",
+            NgaNotifications.resolveLegacySummary("2:17::48008446:889402309:1796024565", "社区通知", "889402309", false),
+        )
+        assertEquals(
+            "有人赞或踩了你的回复",
+            NgaNotifications.resolveLegacySummary("2:17::48008446:889402309:1796024565", "你在主题中的回复获得了赞或踩", "889402309", false),
+        )
+        assertEquals(
+            "回复了你的回复",
+            NgaNotifications.resolveLegacySummary("0:2:67275902:48008446:889404094:1796024565", "社区通知", "889404094", false),
+        )
+    }
+
     @Test fun explicitFlagsEmptyFeedsAndUnknownCounts() {
         val feed = NgaParser.notifications("""{"data":{"0":{"id":1,"read":0},"1":{"id":2,"read":1}}}""")
         assertEquals(1, feed.unreadCount)

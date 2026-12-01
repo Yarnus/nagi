@@ -21,6 +21,7 @@ import retrofit2.Retrofit
 import retrofit2.Response
 import retrofit2.http.FieldMap
 import retrofit2.http.FormUrlEncoded
+import retrofit2.http.HEAD
 import retrofit2.http.POST
 import retrofit2.http.QueryMap
 import retrofit2.http.Multipart
@@ -99,6 +100,7 @@ internal class ExchangeContext(
     val origin: HttpUrl,
     val profile: ClientProfile,
     val isWrite: Boolean,
+    val inspectRedirect: Boolean = false,
     val sent: AtomicBoolean = AtomicBoolean(false),
     @Volatile var responseStatus: Int? = null,
 )
@@ -112,6 +114,8 @@ internal interface NgaApi {
     suspend fun topicsPost(@QueryMap query: Map<String, String>, @FieldMap fields: Map<String, String> = emptyMap(), @Tag context: ExchangeContext): String
     @FormUrlEncoded @POST("read.php")
     suspend fun postsPost(@QueryMap query: Map<String, String>, @FieldMap fields: Map<String, String> = emptyMap(), @Tag context: ExchangeContext): String
+    @HEAD("read.php")
+    suspend fun resolvePostRedirect(@QueryMap query: Map<String, String>, @Tag context: ExchangeContext): Response<Void>
     @FormUrlEncoded @POST("nuke.php")
     suspend fun user(@QueryMap query: Map<String, String>, @FieldMap fields: Map<String, String> = emptyMap(), @Tag context: ExchangeContext): String
     @FormUrlEncoded @POST("post.php")
@@ -367,23 +371,81 @@ internal class HttpNgaClient(
     override suspend fun getPostPage(reference: PostReference): PostPage {
         require(reference.topicId.matches(Regex("[1-9][0-9]*")))
         require(reference.postId == "0" || reference.postId.matches(Regex("[1-9][0-9]*")))
-        val result = readPosts(reference.topicId, reference.page, null, reference.postId)
-        val post = result.items.firstOrNull { it.id == reference.postId } ?: throw NgaException.NotFound()
-        val page = result.pageOfFloor(post.floor) ?: reference.page
-        val totalPages = if (result.totalPages > 0 && result.pageSize > 0) {
-            ((result.total + result.pageSize - 1L) / result.pageSize).toInt().coerceAtLeast(page)
-        } else result.totalPages
-        return result.copy(page = page, totalPages = totalPages, hasMore = totalPages > page || (totalPages == 0 && result.hasMore))
+        val totalBudgetMs = TimeUnit.SECONDS.toMillis(timeoutSeconds)
+        return withTimeoutOrNull(totalBudgetMs) {
+            val resolvedPage = resolvePostPageNumber(reference)
+            if (resolvedPage != null) {
+                val pageResult = readPosts(reference.topicId, resolvedPage, null, deadlineBudgetMs = null)
+                if (pageResult.items.any { it.containsPost(reference.postId) }) {
+                    return@withTimeoutOrNull pageResult
+                }
+            }
+            val result = readPosts(reference.topicId, reference.page, null, reference.postId, deadlineBudgetMs = null)
+            val post = result.items.firstOrNull { it.containsPost(reference.postId) } ?: throw NgaException.NotFound()
+            val page = result.pageOfFloor(post.floor) ?: reference.page
+            val totalPages = if (result.totalPages > 0 && result.pageSize > 0) {
+                ((result.total + result.pageSize - 1L) / result.pageSize).toInt().coerceAtLeast(page)
+            } else result.totalPages
+            result.copy(page = page, totalPages = totalPages, hasMore = totalPages > page || (totalPages == 0 && result.hasMore))
+        } ?: throw NgaException.Network(SocketTimeoutException("NGA read deadline exceeded"))
     }
 
-    private suspend fun readPosts(topicId: String, page: Int, authorId: String?, postId: String? = null): PostPage {
+    private suspend fun resolvePostPageNumber(reference: PostReference): Int? {
+        if (reference.postId == "0") return 1
+        val snapshot = sessions.snapshot()
+        requireCurrent(snapshot)
+        val context = ExchangeContext(
+            snapshot = snapshot,
+            origin = origin,
+            profile = ClientProfile.WP_READER,
+            isWrite = false,
+            inspectRedirect = true,
+        )
+        val api = apiFor(readBundle, origin)
+        return try {
+            val response = api.resolvePostRedirect(
+                mapOf("tid" to reference.topicId, "pid" to reference.postId, "to" to "1"),
+                context,
+            )
+            try {
+                requireCurrent(snapshot)
+                val raw = response.raw()
+                if (raw.code !in REDIRECT_STATUS_CODES) return null
+                val location = raw.header("Location") ?: return null
+                val target = raw.request.url.resolve(location) ?: return null
+                if (!isAllowedPostRedirectTarget(raw.request.url, target) || target.encodedPath != "/read.php") return null
+                val targetTid = target.queryParameter("tid")
+                if (targetTid != null && targetTid != reference.topicId) throw NgaException.NotFound()
+                val pageParam = target.queryParameter("page")
+                if (pageParam != null) pageParam.toIntOrNull()?.takeIf { it > 0 } else 1
+            } finally {
+                response.errorBody()?.close()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: NgaException) {
+            throw error
+        } catch (error: ProtocolException) {
+            throw NgaException.Network(error)
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private suspend fun readPosts(
+        topicId: String,
+        page: Int,
+        authorId: String?,
+        postId: String? = null,
+        deadlineBudgetMs: Long? = TimeUnit.SECONDS.toMillis(timeoutSeconds),
+    ): PostPage {
         require(topicId.isNotBlank() && page > 0)
         val parameters = postQuery(topicId, page, authorId) + if (postId == null) emptyMap() else mapOf("pid" to postId)
         val snapshot = sessions.snapshot()
         val key = "posts:$topicId:${authorId.orEmpty()}"
         val formats = xmlFormats.toMutableList()
         preferredReads[key]?.format?.let { if (formats.remove(it)) formats.add(0, it) }
-        return withTimeoutOrNull(TimeUnit.SECONDS.toMillis(timeoutSeconds)) {
+        suspend fun execute(): PostPage {
             var firstError: NgaException? = null
             for (format in formats) {
                 try {
@@ -396,7 +458,7 @@ internal class HttpNgaClient(
                         if (preferredReads.size >= 512) preferredReads.clear()
                         preferredReads[key] = ReadAttempt(origin, format)
                     }
-                    return@withTimeoutOrNull result
+                    return result
                 } catch (error: NgaException) {
                     if (error !is NgaException.Protocol && error !is NgaException.Http) throw error
                     if (firstError == null) firstError = error
@@ -404,7 +466,7 @@ internal class HttpNgaClient(
                 }
             }
             if (firstError !is NgaException.Protocol) throw firstError ?: NgaException.Protocol(ProtocolReason.UNKNOWN)
-            try {
+            return try {
                 exchange(
                     profile = ClientProfile.WP_READER, expectedSession = snapshot, readStatusBody = true,
                     request = { api, ctx -> api.postsPost(parameters, context = ctx) },
@@ -413,7 +475,13 @@ internal class HttpNgaClient(
             } catch (htmlError: NgaException.Protocol) {
                 throw firstError.then(htmlError)
             }
-        } ?: throw NgaException.Network(SocketTimeoutException("NGA read deadline exceeded"))
+        }
+        return if (deadlineBudgetMs != null) {
+            withTimeoutOrNull(deadlineBudgetMs) { execute() }
+                ?: throw NgaException.Network(SocketTimeoutException("NGA read deadline exceeded"))
+        } else {
+            execute()
+        }
     }
 
     override suspend fun searchTopics(keyword: String, forumId: String?, page: Int, collectionId: String?): TopicPage {

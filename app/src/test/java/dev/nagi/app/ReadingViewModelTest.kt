@@ -765,9 +765,52 @@ class FakeDao : ReadingDao {
     override suspend fun removeUserTag(userId: String) { userTags.update { it.filterNot { tag -> tag.userId == userId } } }
     private val notifications = MutableStateFlow<List<LocalNotification>>(emptyList())
     override fun notifications(): Flow<List<LocalNotification>> = notifications
+    override suspend fun insertNotifications(items: List<LocalNotification>): List<Long> {
+        val current = notifications.value.toMutableList()
+        return items.map { item ->
+            if (current.any { it.id == item.id }) -1L
+            else {
+                current += item
+                notifications.value = current.sortedWith(compareByDescending<LocalNotification> { it.createdAt }.thenBy { it.id })
+                1L
+            }
+        }
+    }
+    override suspend fun updateNotificationMetadata(
+        id: String,
+        title: String,
+        summary: String,
+        actor: String,
+        topicId: String,
+        postId: String,
+        createdAt: Long,
+        privateMessage: Boolean,
+    ) {
+        notifications.update { old ->
+            old.map { existing ->
+                if (existing.id == id) existing.copy(
+                    title = title, summary = summary, actor = actor,
+                    topicId = topicId, postId = postId, createdAt = createdAt, privateMessage = privateMessage,
+                ) else existing
+            }.sortedWith(compareByDescending<LocalNotification> { it.createdAt }.thenBy { it.id })
+        }
+    }
+    override suspend fun notificationCount(): Int = notifications.value.size
+    override suspend fun pruneNotifications(limit: Int) {
+        notifications.update { old ->
+            old.sortedWith(compareByDescending<LocalNotification> { it.createdAt }.thenBy { it.id }).take(limit)
+        }
+    }
     override suspend fun receiveNotifications(items: List<LocalNotification>) {
-        notifications.update { old -> (old + items.filterNot { item -> old.any { it.id == item.id } }).distinctBy { it.id }
-            .sortedWith(compareByDescending<LocalNotification> { it.createdAt }.thenBy { it.id }) }
+        notifications.update { old ->
+            val byId = old.associateBy { it.id }.toMutableMap()
+            items.forEach { item ->
+                val existing = byId[item.id]
+                byId[item.id] = if (existing == null) item else item.copy(read = existing.read)
+            }
+            val sorted = byId.values.sortedWith(compareByDescending<LocalNotification> { it.createdAt }.thenBy { it.id })
+            if (sorted.size > PRUNE_NOTIFICATIONS_TRIGGER) sorted.take(MAX_NOTIFICATIONS) else sorted
+        }
     }
     override suspend fun readNotifications(ids: List<String>) {
         notifications.update { old -> old.map { if (it.id in ids) it.copy(read = true) else it } }

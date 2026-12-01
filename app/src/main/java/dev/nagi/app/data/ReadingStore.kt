@@ -43,6 +43,8 @@ const val PRUNE_HISTORY_TRIGGER = MAX_HISTORY_ENTRIES + 20
 const val MAX_UNFAVORITED_POSITIONS = 500
 const val PRUNE_POSITIONS_TRIGGER = MAX_UNFAVORITED_POSITIONS + 50
 const val MAX_UNFAVORITED_READ_STATES = 2000
+const val MAX_NOTIFICATIONS = 200
+const val PRUNE_NOTIFICATIONS_TRIGGER = MAX_NOTIFICATIONS + 40
 const val PRUNE_READ_STATES_TRIGGER = MAX_UNFAVORITED_READ_STATES + 50
 const val MAX_RECENT_SMILES = 24
 
@@ -139,10 +141,47 @@ interface ReadingDao {
     suspend fun saveUserTag(tag: LocalUserTag)
     @Query("DELETE FROM user_tags WHERE userId = :userId")
     suspend fun removeUserTag(userId: String)
-    @Query("SELECT * FROM notifications ORDER BY createdAt DESC, id ASC")
+    @Query("SELECT * FROM notifications ORDER BY createdAt DESC, id ASC LIMIT $MAX_NOTIFICATIONS")
     fun notifications(): kotlinx.coroutines.flow.Flow<List<LocalNotification>>
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun receiveNotifications(items: List<LocalNotification>)
+    suspend fun insertNotifications(items: List<LocalNotification>): List<Long>
+    @Query(
+        "UPDATE notifications SET title = :title, summary = :summary, actor = :actor, " +
+            "topicId = :topicId, postId = :postId, createdAt = :createdAt, privateMessage = :privateMessage WHERE id = :id",
+    )
+    suspend fun updateNotificationMetadata(
+        id: String,
+        title: String,
+        summary: String,
+        actor: String,
+        topicId: String,
+        postId: String,
+        createdAt: Long,
+        privateMessage: Boolean,
+    )
+    @Query("SELECT COUNT(*) FROM notifications")
+    suspend fun notificationCount(): Int
+    @Query("DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY createdAt DESC, id ASC LIMIT :limit)")
+    suspend fun pruneNotifications(limit: Int = MAX_NOTIFICATIONS)
+    @Transaction
+    suspend fun receiveNotifications(items: List<LocalNotification>) {
+        val inserted = insertNotifications(items)
+        items.forEachIndexed { index, item ->
+            if (inserted.getOrNull(index) == -1L) {
+                updateNotificationMetadata(
+                    id = item.id,
+                    title = item.title,
+                    summary = item.summary,
+                    actor = item.actor,
+                    topicId = item.topicId,
+                    postId = item.postId,
+                    createdAt = item.createdAt,
+                    privateMessage = item.privateMessage,
+                )
+            }
+        }
+        if (notificationCount() > PRUNE_NOTIFICATIONS_TRIGGER) pruneNotifications()
+    }
     @Query("UPDATE notifications SET `read` = 1 WHERE id IN (:ids)")
     suspend fun readNotifications(ids: List<String>)
     @Query("SELECT * FROM history ORDER BY viewedAt DESC, topicId ASC LIMIT $MAX_HISTORY_ENTRIES")

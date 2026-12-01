@@ -105,6 +105,31 @@ class CommunityUiTest {
         capture("notifications-dark")
     }
 
+    @Config(qualifiers = "w320dp-h850dp")
+    @Test fun narrowLargeTextNotificationCardsDistinguishVotesAndReplies() {
+        RuntimeEnvironment.setFontScale(2f)
+        val vote = CommunityItem("2:17::123:456:42", "投票主题", "有人赞或踩了你的回复", "", "123", "456", 42, true)
+        val reply = CommunityItem("0:2:7:123:789:43", "回复主题", "回复了你的回复", "长昵称作者", "123", "789", 43, false)
+        val system = CommunityItem("2:16::0:0:44", "关键词触发", "触发了关键词监视", "", "", "", 44, false)
+        var opened = 0
+        compose.setContent {
+            NagiTheme("light") {
+                Surface(Modifier.fillMaxSize(), color = dev.nagi.app.ui.theme.NagiThemeTokens.colors.groupedCanvas) {
+                    NotificationsScreen(
+                        NotificationsState(1, "7", listOf(vote, reply, system), 1, loaded = true),
+                        {}, {}, {}, { opened++ },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("有人赞或踩了你的回复").assertIsDisplayed()
+        compose.onNodeWithText("长昵称作者 回复了你的回复").assertIsDisplayed()
+        compose.onNodeWithText("NGA").assertDoesNotExist()
+        compose.onNodeWithText("投票主题").performClick()
+        compose.onNodeWithText("关键词触发").performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+    }
+
     @Test fun profileTabsAndMessageTarget() = renderProfile("light", 1f)
     @Test fun darkProfile() = renderProfile("dark", 1f)
     @Test fun repliesWithMissingDateRemainReadable() = renderProfile("light", 1f, replyDate = 0)
