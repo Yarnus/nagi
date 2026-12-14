@@ -33,8 +33,8 @@ android {
         applicationId = "dev.nagi.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "0.10.2"
+        versionCode = 31
+        versionName = "0.10.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     splits {
