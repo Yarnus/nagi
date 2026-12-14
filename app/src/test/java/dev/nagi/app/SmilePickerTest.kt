@@ -94,7 +94,7 @@ class SmilePickerTest {
         compose.onNodeWithText("默认").performClick()
         compose.onNodeWithContentDescription("插入表情：1").performClick()
         compose.runOnIdle { assertEquals("前[s:ac:blink][s:0:1]后", state.content) }
-        compose.onNodeWithContentDescription("已插入 2 个表情，点击预览").assertIsDisplayed()
+        compose.onNodeWithContentDescription("已插入", substring = true).assertDoesNotExist()
 
         // Recent tab records both inserted smiles in most-recent-first order.
         compose.onNodeWithContentDescription("表情分类").performScrollToNode(hasText("最近"))
@@ -111,7 +111,7 @@ class SmilePickerTest {
     }
 
     @Test fun replyPickerKeepsInputVisibleAndNeverChangesServerQuotePrefix() = reply(PublishAction.QUOTE)
-    @Test fun commentPickerSupportsInlineEchoAndPreview() = reply(PublishAction.COMMENT)
+    @Test fun commentPickerSupportsPreview() = reply(PublishAction.COMMENT)
 
     private fun reply(action: PublishAction) {
         var session by mutableStateOf(ReplySession(PublishTarget(action, topicId = "123", postId = "12"), "回复",

@@ -4,11 +4,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.nagi.app.data.ReadingPreferences
+import dev.nagi.app.ui.post.ComposerScreen
 import dev.nagi.app.ui.post.ReplyPopup
 import dev.nagi.app.ui.theme.NagiTheme
 import dev.nagi.app.viewmodel.*
@@ -45,6 +52,62 @@ class ReplyPopupDeviceTest {
         capture("quote-ime")
         compose.onNodeWithText("查看完整引用").performClick()
         compose.onNodeWithText("收起引用").assertIsDisplayed()
+    }
+
+    @Test fun editLongReplyKeepsBodyAndSaveBetweenSystemBarsAndKeyboard() {
+        val original = "[collapse=Details]\n${(1..24).joinToString("\n") { "Synthetic reply line $it" }}\n[/collapse]\nLast line [s:ac:blink]"
+        var state by mutableStateOf(ComposerState(
+            target = PublishTarget(PublishAction.MODIFY, topicId = "123", postId = "12"),
+            content = original, selection = original.length, context = "编辑 #12",
+        ))
+        var savedBody: String? = null
+        compose.setContent { NagiTheme {
+            ComposerScreen(state, ReadingPreferences(), { _, _ -> }, { savedBody = state.content }, {}, {},
+                editValue = { state = state.copy(content = it.text, selection = it.selection.end,
+                    selectionStart = it.selection.start, composition = it.composition) })
+        } }
+        val body = compose.onNode(hasSetTextAction() and hasText(original))
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val info = automation.serviceInfo
+        val originalFlags = info.flags
+        info.flags = originalFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = info
+        try {
+            body.performTouchInput { click() }
+            val keyboard = Rect()
+            compose.waitUntil(5_000) {
+                val window = automation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                window?.getBoundsInScreen(keyboard)
+                window != null && !keyboard.isEmpty
+            }
+            val save = compose.onNodeWithText("保存修改")
+            save.assertIsDisplayed().assertIsEnabled()
+            fun assertAboveKeyboard(node: SemanticsNodeInteraction, minimumHeightDp: Int) {
+                val layout = node.fetchSemanticsNode().layoutInfo
+                val top = layout.coordinates.localToScreen(Offset.Zero).y
+                val height = layout.coordinates.size.height
+                val minimumHeight = with(layout.density) { minimumHeightDp.dp.toPx() }
+                assertTrue("Expected $minimumHeight px of content, got $height px", height >= minimumHeight)
+                assertTrue("Content at y=$top..${top + height}, keyboard starts at ${keyboard.top}",
+                    top >= 0 && top + height <= keyboard.top + 1)
+            }
+            assertAboveKeyboard(save, 1)
+            assertAboveKeyboard(body, 52)
+            body.performTextInputSelection(TextRange(original.length))
+            body.performTextInput(" edited")
+            compose.onNodeWithText(original + " edited").assertExists()
+            capture("edit-reply-ime")
+            save.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(original + " edited", savedBody) }
+            compose.onNodeWithContentDescription("已插入", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("预览").performClick()
+            compose.onNodeWithContentDescription("表情：blink").assertIsDisplayed()
+            compose.onNodeWithText("继续编辑").performClick()
+            compose.onNodeWithText(original + " edited").assertIsDisplayed()
+        } finally {
+            info.flags = originalFlags
+            automation.serviceInfo = info
+        }
     }
 
     @Test fun newMessageKeepsRecipientTitleAndSendReachableWithKeyboard() {

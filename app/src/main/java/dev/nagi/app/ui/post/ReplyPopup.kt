@@ -237,7 +237,6 @@ internal fun ReplyPopup(
                             minLines = if (session.comment) 3 else 4,
                             focusRequester = dock.focusRequester,
                             onInputTap = dock::closePanel,
-                            onTogglePreview = preview,
                             anonymous = session.anonymous,
                             onAnonymousChange = onAnonymousChange,
                         )
