@@ -67,7 +67,7 @@ class ComposerUiTest {
         compose.runOnIdle { assertFalse(closed); assertEquals("中文回复 [b]加粗[/b]", state.content) }
     }
 
-    @Test fun editingPostUsesEditLabelAndKeepsRawMarkupInEditor() {
+    @Test fun editingReplyKeepsRawMarkupAndOffersToRetainDraft() {
         val original = "[b]原文[/b]\n[quote]引用[/quote]"
         var state by mutableStateOf(ComposerState(
             target = PublishTarget(PublishAction.MODIFY, topicId = "123", postId = "12"),
@@ -77,7 +77,7 @@ class ComposerUiTest {
                 {}, {}, {})
         } }
         compose.onNodeWithText("编辑回复").assertExists()
-        compose.onNodeWithText("原标题").assertExists()
+        compose.onNodeWithText("原标题").assertDoesNotExist()
         compose.onNodeWithText(original).assertExists()
         compose.onNodeWithText("保存修改").assertIsEnabled()
         compose.onNodeWithText("发送").assertDoesNotExist()

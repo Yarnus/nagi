@@ -181,6 +181,14 @@ class NavigationFlowTest {
             compose.onAllNodes(hasContentDescription("头像菜单") and SemanticsMatcher.expectValue(
                 androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "User")).fetchSemanticsNodes().isNotEmpty()
         }
+        openAccountItem("我的主题")
+        compose.onNodeWithText("用户详情").assertIsDisplayed()
+        compose.onNodeWithText("话题").assertIsSelected()
+        compose.onNodeWithContentDescription("返回").performClick()
+        openAccountItem("我的回复")
+        compose.onNodeWithText("用户详情").assertIsDisplayed()
+        compose.onNodeWithText("回复").assertIsSelected()
+        compose.onNodeWithContentDescription("返回").performClick()
         openAccountItem("User")
         compose.onNodeWithText("我的档案").assertIsDisplayed()
         compose.onNodeWithText("UID 77").assertIsDisplayed()

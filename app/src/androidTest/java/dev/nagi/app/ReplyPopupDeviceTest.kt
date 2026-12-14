@@ -66,6 +66,11 @@ class ReplyPopupDeviceTest {
                 editValue = { state = state.copy(content = it.text, selection = it.selection.end,
                     selectionStart = it.selection.start, composition = it.composition) })
         } }
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(1)
+        compose.onNodeWithText("编辑回复").assertIsDisplayed()
+        compose.onNodeWithText("标题").assertDoesNotExist()
+        compose.onNodeWithText("纯文本").assertDoesNotExist()
+        compose.onNodeWithContentDescription("匿名发布").assertDoesNotExist()
         val body = compose.onNode(hasSetTextAction() and hasText(original))
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val info = automation.serviceInfo
@@ -100,9 +105,9 @@ class ReplyPopupDeviceTest {
             save.performTouchInput { click() }
             compose.runOnIdle { assertEquals(original + " edited", savedBody) }
             compose.onNodeWithContentDescription("已插入", substring = true).assertDoesNotExist()
-            compose.onNodeWithText("预览").performClick()
+            compose.onNodeWithContentDescription("预览").performClick()
             compose.onNodeWithContentDescription("表情：blink").assertIsDisplayed()
-            compose.onNodeWithText("继续编辑").performClick()
+            compose.onNodeWithContentDescription("编辑", substring = false).performClick()
             compose.onNodeWithText(original + " edited").assertIsDisplayed()
         } finally {
             info.flags = originalFlags

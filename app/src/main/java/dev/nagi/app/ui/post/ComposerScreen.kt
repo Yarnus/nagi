@@ -61,6 +61,7 @@ import dev.nagi.app.ui.theme.NagiThemeTokens
 import dev.nagi.app.ui.theme.Space
 import dev.nagi.app.viewmodel.ComposePhase
 import dev.nagi.app.viewmodel.ComposerState
+import dev.nagi.app.viewmodel.ReplySession
 import dev.nagi.sdk.PublishAction
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -81,9 +82,12 @@ internal fun ComposerScreen(
 ) {
     val colors = NagiThemeTokens.colors
     val typography = NagiThemeTokens.typography
+    val target = state.target
+    val editingReply = target?.action == PublishAction.MODIFY && target.postId != "0"
     val label = when {
         state.privateMessage -> if (state.newMessage) "新建私信" else "回复私信"
-        state.target?.action == PublishAction.MODIFY -> if (state.target.postId == "0") "编辑帖子" else "编辑回复"
+        editingReply -> "编辑回复"
+        target?.action == PublishAction.MODIFY -> "编辑帖子"
         else -> "发布帖子"
     }
     val shortForm = state.privateMessage && !state.newMessage
@@ -391,7 +395,25 @@ internal fun ComposerScreen(
         }
     }
 
-    if (shortForm) {
+    if (editingReply) {
+        ReplyPopup(
+            session = ReplySession(
+                target = target,
+                context = label,
+                input = field,
+                phase = state.phase,
+                error = state.error,
+                preview = preview,
+                images = state.images,
+            ),
+            preferences = preferences,
+            edit = update,
+            send = send,
+            retry = retry,
+            preview = { setPreviewMode(!preview) },
+            close = dismiss,
+        )
+    } else if (shortForm) {
         EditorPopup(dismiss, body)
     } else {
         Dialog(

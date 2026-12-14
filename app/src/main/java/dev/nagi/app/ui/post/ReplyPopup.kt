@@ -59,6 +59,7 @@ internal fun ReplyPopup(
 ) {
     val colors = NagiThemeTokens.colors
     val typography = NagiThemeTokens.typography
+    val editingReply = session.target.action == PublishAction.MODIFY
     val editable = session.phase in setOf(ComposePhase.Editing, ComposePhase.Rejected)
     val dismiss = {
         if (session.phase != ComposePhase.Submitting && !session.images.uploading) {
@@ -112,7 +113,11 @@ internal fun ReplyPopup(
                 }
                 ChromeIconButton(
                     icon = NagiIcons.Close,
-                    description = "关闭${if (session.comment) "贴条评论" else "回复"}",
+                    description = when {
+                        editingReply -> "关闭编辑回复"
+                        session.comment -> "关闭贴条评论"
+                        else -> "关闭回复"
+                    },
                     onClick = dismiss,
                     enabled = session.phase != ComposePhase.Submitting && !session.images.uploading,
                 )
@@ -187,7 +192,11 @@ internal fun ReplyPopup(
                                 horizontalArrangement = Arrangement.spacedBy(Space.sm),
                             ) {
                                 Text(
-                                    text = session.error ?: "暂未收到提交确认，可查看帖子核对，请勿重复发送。",
+                                    text = session.error ?: if (editingReply) {
+                                        "暂未收到修改确认，可查看帖子核对，请勿重复提交。"
+                                    } else {
+                                        "暂未收到提交确认，可查看帖子核对，请勿重复发送。"
+                                    },
                                     modifier = Modifier.weight(1f),
                                     style = typography.metadata,
                                     color = colors.textSecondary,
@@ -305,13 +314,14 @@ internal fun ReplyPopup(
                     }
                     CapsuleButton(
                         text = when {
-                            session.phase == ComposePhase.Submitting -> "发送中…"
+                            session.phase == ComposePhase.Submitting -> if (editingReply) "保存中…" else "发送中…"
+                            editingReply -> "保存修改"
                             session.preparing -> "准备中…"
                             session.anonymous -> "匿名发送"
                             else -> "发送"
                         },
                         onClick = send,
-                        icon = NagiIcons.Send,
+                        icon = if (editingReply) NagiIcons.Check else NagiIcons.Send,
                         enabled = session.canSend,
                         style = CapsuleStyle.WarmGold,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),

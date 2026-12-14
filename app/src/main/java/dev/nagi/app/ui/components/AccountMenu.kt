@@ -169,6 +169,11 @@ fun AccountMenuButton(onSelect: (String) -> Unit) {
                 entry("管理账号", NagiIcons.Users, "accounts")
             }
             FrostedDropdownDivider()
+            identity.userId?.takeIf(::isPublicUserId)?.let { uid ->
+                entry("我的主题", NagiIcons.TopicDocument, "user/$uid/topics")
+                entry("我的回复", NagiIcons.Reply, "user/$uid/replies")
+                FrostedDropdownDivider()
+            }
             entry("通知", NagiIcons.Notification, "notifications", if (unread > 0) "$unread 条未读" else null)
             entry("短消息", NagiIcons.Message, "messages")
             FrostedDropdownDivider()

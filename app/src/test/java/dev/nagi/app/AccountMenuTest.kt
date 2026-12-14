@@ -43,6 +43,8 @@ class AccountMenuTest {
             }
         }
         compose.onNodeWithContentDescription("头像菜单").performClick()
+        compose.onNodeWithText("我的主题").assertDoesNotExist()
+        compose.onNodeWithText("我的回复").assertDoesNotExist()
         compose.onNodeWithText("管理账号").performClick()
         compose.runOnIdle { assertEquals("accounts", route) }
         compose.onNodeWithContentDescription("头像菜单").performClick()
@@ -76,6 +78,12 @@ class AccountMenuTest {
         }
         compose.onNodeWithText("管理账号").performClick()
         compose.runOnIdle { assertEquals("accounts", route) }
+        compose.onNodeWithContentDescription("头像菜单").performClick()
+        compose.onNodeWithText("我的主题").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals("user/77/topics", route) }
+        compose.onNodeWithContentDescription("头像菜单").performClick()
+        compose.onNodeWithText("我的回复").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals("user/77/replies", route) }
         compose.onNodeWithContentDescription("头像菜单").performClick()
         compose.onNodeWithText("设置").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("settings", route) }
